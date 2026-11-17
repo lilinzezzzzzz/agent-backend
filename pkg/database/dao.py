@@ -12,6 +12,8 @@ from sqlalchemy import (
     distinct,
     func,
     insert,
+    inspect,
+    null,
     select,
     update,
 )
@@ -36,7 +38,12 @@ class PageResult[T]:
 
 
 class BaseDao[T: ModelMixin]:
-    """提供策略感知的 statement factory、session provider 与通用持久化操作。"""
+    """提供策略感知的 statement factory 与可组合的持久化操作。
+
+    传入 session 时，由调用方拥有事务和 session 生命周期；实例写入加入该
+    session 并 flush，不提交。未传入时，查询使用只读 provider，写入使用主库
+    provider 并独立提交。transaction() 总是创建新的主库 session，不是隐式上下文。
+    """
 
     _model_cls: type[T]
 
@@ -253,20 +260,28 @@ class BaseDao[T: ModelMixin]:
         *,
         creator_id: UUID | None = None,
         include_deleted: bool = False,
+        session: AsyncSession | None = None,
     ) -> T | None:
+        """按主键查询；传入 session 时在调用方的事务中读取。"""
         statement = self.select_stmt(include_deleted=include_deleted).where(
             self.model_cls.id == primary_id
         )
         if creator_id is not None:
             statement = statement.where(self.model_cls.creator_id == creator_id)
 
-        return await self.fetch_one(statement)
+        return await self.fetch_one(statement, session=session)
 
-    async def query_by_ids(self, ids: list[UUID]) -> list[T]:
+    async def query_by_ids(
+        self,
+        ids: list[UUID],
+        *,
+        session: AsyncSession | None = None,
+    ) -> list[T]:
+        """批量查询主键；空输入不访问数据库，结果不保证与 ids 同序。"""
         if not ids:
             return []
         statement = self.select_stmt().where(self.model_cls.id.in_(ids))
-        return await self.fetch_all(statement)
+        return await self.fetch_all(statement, session=session)
 
     # ==========================================================================
     # 事务管理
@@ -278,12 +293,25 @@ class BaseDao[T: ModelMixin]:
         *,
         autoflush: bool = True,
     ) -> AsyncGenerator[AsyncSession, None]:
-        """开启显式主库事务并直接暴露 AsyncSession。"""
+        """创建新的主库 session 和事务；组合操作须显式传递此 session。"""
         async with (
             self._session_provider(autoflush=autoflush) as session,
             session.begin(),
         ):
             yield session
+
+    @asynccontextmanager
+    async def _write_session(
+        self,
+        session: AsyncSession | None,
+    ) -> AsyncGenerator[AsyncSession, None]:
+        """借用调用方 session；未提供时创建并管理独立事务。"""
+        if session is not None:
+            yield session
+            return
+        # 独立写入沿用 provider 的默认选项，不要求其接受 autoflush 等额外参数。
+        async with self._session_provider() as owned_session, owned_session.begin():
+            yield owned_session
 
     # ==========================================================================
     # 单实例写入
@@ -294,12 +322,20 @@ class BaseDao[T: ModelMixin]:
         instance: T,
         *,
         audit_actor: AuditActor | None = None,
+        session: AsyncSession | None = None,
     ) -> None:
+        """插入实例；传入 session 时附加实例并 flush，由调用方提交或回滚。"""
         self._assert_instance_model_match(instance)
+        if session is not None:
+            await self._insert_instances_in_session(
+                [instance],
+                session=session,
+                audit_actor=audit_actor,
+            )
+            return
         values = instance.prepare_insert_values(audit_actor=audit_actor)
-        async with self._session_provider() as session:
-            await session.execute(insert(self.model_cls).values(values))
-            await session.commit()
+        async with self._write_session(None) as owned_session:
+            await owned_session.execute(insert(self.model_cls).values(values))
         make_transient_to_detached(instance)
 
     async def update(
@@ -308,22 +344,34 @@ class BaseDao[T: ModelMixin]:
         updates: Mapping[ColumnKey, Any] | None = None,
         *,
         audit_actor: AuditActor | None = None,
+        session: AsyncSession | None = None,
         **kwargs: Any,
     ) -> T:
+        """更新显式字段；传入 session 时由 ORM 跟踪实例并 flush。
+
+        detached 实例会附加到调用方 session；属于其他 session 或身份冲突的
+        实例由 SQLAlchemy 拒绝。flush 失败后，由调用方回滚事务。
+        """
         self._assert_instance_model_match(instance)
         values = instance.prepare_instance_update_values(
             updates=updates,
             audit_actor=audit_actor,
             **kwargs,
         )
+        if session is not None:
+            session.add(instance)
+            for column_name, value in values.items():
+                setattr(instance, column_name, value)
+            await session.flush()
+            return instance
         statement = (
             update(self.model_cls)
             .where(self.model_cls.id == instance.id)
             .values(values)
             .execution_options(synchronize_session=False)
         )
-        async with self._session_provider() as session, session.begin():
-            result = await session.execute(statement)
+        async with self._write_session(None) as owned_session:
+            result = await owned_session.execute(statement)
             if getattr(result, "rowcount", None) == 0:
                 raise RuntimeError(
                     f"{self.model_cls.__name__}(id={instance.id}) no longer exists"
@@ -336,7 +384,9 @@ class BaseDao[T: ModelMixin]:
         instance: T,
         *,
         audit_actor: AuditActor | None = None,
+        session: AsyncSession | None = None,
     ) -> None:
+        """软删除实例；session 所有权与 update() 一致。"""
         self._assert_instance_model_match(instance)
         if not self.model_cls.has_deleted_at_column():
             raise ValueError(
@@ -346,6 +396,7 @@ class BaseDao[T: ModelMixin]:
             instance,
             updates={"deleted_at": utc_now_naive()},
             audit_actor=audit_actor,
+            session=session,
         )
 
     async def restore(
@@ -353,7 +404,9 @@ class BaseDao[T: ModelMixin]:
         instance: T,
         *,
         audit_actor: AuditActor | None = None,
+        session: AsyncSession | None = None,
     ) -> None:
+        """恢复软删除实例；session 所有权与 update() 一致。"""
         self._assert_instance_model_match(instance)
         if not self.model_cls.has_deleted_at_column():
             raise ValueError(f"{self.model_cls.__name__} does not support restoration")
@@ -361,6 +414,7 @@ class BaseDao[T: ModelMixin]:
             instance,
             updates={"deleted_at": None},
             audit_actor=audit_actor,
+            session=session,
         )
 
     # ==========================================================================
@@ -374,15 +428,9 @@ class BaseDao[T: ModelMixin]:
         session: AsyncSession | None = None,
     ) -> int:
         """执行 update_stmt() 生成的 UPDATE；传入 session 时不管理事务。"""
-        if session is not None:
-            result = await session.execute(statement)
+        async with self._write_session(session) as active_session:
+            result = await active_session.execute(statement)
             return getattr(result, "rowcount", 0) or 0
-
-        async with self._session_provider() as owned_session:
-            result = await owned_session.execute(statement)
-            rowcount = getattr(result, "rowcount", 0) or 0
-            await owned_session.commit()
-        return rowcount
 
     def build_insert_rows_stmt(
         self,
@@ -401,12 +449,13 @@ class BaseDao[T: ModelMixin]:
         *,
         rows: list[dict[str, Any]],
         audit_actor: AuditActor | None = None,
+        session: AsyncSession | None = None,
     ) -> None:
+        """批量插入行；传入 session 时只执行 SQL，不管理其事务或生命周期。"""
         statement = self.build_insert_rows_stmt(rows=rows, audit_actor=audit_actor)
         if statement is not None:
-            async with self._session_provider() as session:
-                await session.execute(statement)
-                await session.commit()
+            async with self._write_session(session) as active_session:
+                await active_session.execute(statement)
 
     def build_insert_instances_stmt(
         self,
@@ -425,15 +474,59 @@ class BaseDao[T: ModelMixin]:
         *,
         items: list[T],
         audit_actor: AuditActor | None = None,
+        session: AsyncSession | None = None,
     ) -> None:
+        """批量插入实例；传入 session 时由 ORM 跟踪并 flush，空输入不做 I/O。"""
+        if not items:
+            return
+        self._assert_instances_model_match(items)
+        if session is not None:
+            await self._insert_instances_in_session(
+                items,
+                session=session,
+                audit_actor=audit_actor,
+            )
+            return
         statement = self.build_insert_instances_stmt(
             items=items,
             audit_actor=audit_actor,
         )
         if statement is None:
             return
-        async with self._session_provider() as session:
-            await session.execute(statement)
-            await session.commit()
+        async with self._write_session(None) as owned_session:
+            await owned_session.execute(statement)
         for item in items:
-            make_transient_to_detached(cast(ModelMixin, item))
+            make_transient_to_detached(item)
+
+    async def _insert_instances_in_session(
+        self,
+        items: list[T],
+        *,
+        session: AsyncSession,
+        audit_actor: AuditActor | None,
+    ) -> None:
+        """用 ORM 管理插入状态，同时保留显式 None 不触发列默认值的语义。"""
+        rows = [item.prepare_insert_values(audit_actor=audit_actor) for item in items]
+        mapper = inspect(self.model_cls)
+        explicit_nulls: list[dict[str, None]] = []
+        for item, values in zip(items, rows, strict=True):
+            null_values: dict[str, None] = {}
+            for column_name, value in values.items():
+                column = mapper.column_attrs[column_name].columns[0]
+                if (
+                    value is None
+                    and not column.type.should_evaluate_none
+                    and (
+                        column.default is not None or column.server_default is not None
+                    )
+                ):
+                    setattr(item, column_name, null())
+                    null_values[column_name] = None
+            explicit_nulls.append(null_values)
+        try:
+            session.add_all(items)
+            await session.flush()
+        finally:
+            # 成功后避免 NULL 表达式引起隐式加载；失败或取消后恢复原值，供回滚后重试。
+            for item, null_values in zip(items, explicit_nulls, strict=True):
+                item.apply_persisted_values(null_values)

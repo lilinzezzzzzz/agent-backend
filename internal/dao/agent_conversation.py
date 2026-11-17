@@ -24,14 +24,18 @@ class AgentSessionDao(BaseDao[AgentSession]):
     _model_cls: type[AgentSession] = AgentSession
 
     async def get_by_session_id_for_user(
-        self, *, session_id: str, user_id: UUID
+        self,
+        *,
+        session_id: str,
+        user_id: UUID,
+        session: AsyncSession | None = None,
     ) -> AgentSession | None:
         """按 session_id 和 user_id 查询未删除会话。"""
         statement = self.select_stmt().where(
             self.model_cls.session_id == session_id,
             self.model_cls.user_id == user_id,
         )
-        return await self.fetch_first(statement)
+        return await self.fetch_first(statement, session=session)
 
 
 class AgentMessageDao(BaseDao[AgentMessage]):
@@ -47,6 +51,7 @@ class AgentMessageDao(BaseDao[AgentMessage]):
         limit: int,
         max_chars: int,
         exclude_run_id: str | None = None,
+        session: AsyncSession | None = None,
     ) -> list[AgentMessage]:
         """读取最近消息，按创建时间正序返回。"""
         stmt = (
@@ -61,7 +66,7 @@ class AgentMessageDao(BaseDao[AgentMessage]):
         if exclude_run_id is not None:
             stmt = stmt.where(self.model_cls.run_id != exclude_run_id)
 
-        rows = await self.fetch_all(stmt)
+        rows = await self.fetch_all(stmt, session=session)
 
         messages: list[AgentMessage] = []
         current_chars = 0

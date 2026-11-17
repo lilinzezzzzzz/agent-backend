@@ -38,13 +38,18 @@ class ExternalIdentityDao(BaseDao[ExternalIdentity]):
         async with self.session_provider() as primary_session:
             return await self.fetch_one(statement, session=primary_session)
 
-    async def get_all_by_user_id(self, user_id: UUID) -> list[ExternalIdentity]:
+    async def get_all_by_user_id(
+        self,
+        user_id: UUID,
+        *,
+        session: AsyncSession | None = None,
+    ) -> list[ExternalIdentity]:
         statement = (
             self.select_stmt()
             .where(self.model_cls.user_id == user_id)
             .order_by(self.model_cls.updated_at.desc(), self.model_cls.id.desc())
         )
-        return await self.fetch_all(statement)
+        return await self.fetch_all(statement, session=session)
 
 
 @cache

@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 import internal.config as config_module
 from internal.controllers.api import celery_task as celery_task_controller

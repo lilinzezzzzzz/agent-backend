@@ -2,7 +2,7 @@ import json
 from contextlib import aclosing
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import openai
 import pytest
 from pydantic import BaseModel
@@ -66,12 +66,12 @@ async def test_structured_request_uses_responses_wire_contract(provider, format_
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(200, json=response_body())
+        return httpx2.Response(200, json=response_body())
 
     async with openai.AsyncOpenAI(
         api_key="test",
         base_url="https://example.test/v1",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         client = OpenAIResponsesClient(
             base_url="https://example.test/v1",
@@ -141,11 +141,11 @@ async def test_invalid_structured_results_are_audited_before_rejection(payload, 
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(200, json=payload)
+        return httpx2.Response(200, json=payload)
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         client = OpenAIResponsesClient(
             base_url="https://example.test", model="test", client=sdk
@@ -167,7 +167,7 @@ async def test_response_preserves_function_calls_and_continuation_items():
 
     def handler(request):
         seen.append(json.loads(request.content))
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json=response_body(
                 output=[
@@ -184,7 +184,7 @@ async def test_response_preserves_function_calls_and_continuation_items():
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         client = OpenAIResponsesClient(
             base_url="https://example.test", model="test", client=sdk
@@ -198,7 +198,7 @@ async def test_response_preserves_function_calls_and_continuation_items():
     assert result.output[0].call_id == "call_2"
 
 
-class EventStream(httpx.AsyncByteStream):
+class EventStream(httpx2.AsyncByteStream):
     def __init__(self, events):
         self.events = events
         self.closed = False
@@ -241,13 +241,13 @@ async def test_stream_preserves_text_tool_and_terminal_events_and_closes(termina
 
     def handler(request):
         assert json.loads(request.content)["stream"] is True
-        return httpx.Response(
+        return httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, stream=stream
         )
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         client = OpenAIResponsesClient(
             base_url="https://example.test", model="test", client=sdk
@@ -271,13 +271,13 @@ async def test_stream_closes_on_early_exit_or_missing_terminal(stop_early):
     )
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, stream=stream
         )
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         client = OpenAIResponsesClient(
             base_url="https://example.test", model="test", client=sdk
@@ -316,7 +316,7 @@ async def test_no_format_fallback_on_http_failure():
     def handler(request):
         nonlocal count
         count += 1
-        return httpx.Response(
+        return httpx2.Response(
             400,
             json={
                 "error": {
@@ -328,7 +328,7 @@ async def test_no_format_fallback_on_http_failure():
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         client = OpenAIResponsesClient(
             base_url="https://example.test", model="test", client=sdk
@@ -364,13 +364,13 @@ async def test_stream_closes_on_task_cancellation():
     stream = WaitingStream([])
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, stream=stream
         )
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         client = OpenAIResponsesClient(
             base_url="https://example.test", model="test", client=sdk

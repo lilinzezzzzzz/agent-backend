@@ -12,7 +12,7 @@ import pytest
 import pytest_asyncio
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from httpx import ASGITransport, AsyncClient, Response
+from httpx2 import ASGITransport, AsyncClient, Response
 from loguru import logger as loguru_logger
 from opentelemetry import _logs, propagate, trace
 from opentelemetry import metrics as otel_metrics

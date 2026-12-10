@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import APIRouter
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 import internal.app as app_module
 from internal.config import AppSettings

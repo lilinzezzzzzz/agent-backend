@@ -323,7 +323,10 @@ async def test_audit_records_responses_usage_and_incomplete_response() -> None:
                     "input_tokens": 10,
                     "output_tokens": 2,
                     "total_tokens": 12,
-                    "input_tokens_details": {"cached_tokens": 1},
+                    "input_tokens_details": {
+                        "cached_tokens": 1,
+                        "cache_write_tokens": 0,
+                    },
                     "output_tokens_details": {"reasoning_tokens": 0},
                 }
             ),

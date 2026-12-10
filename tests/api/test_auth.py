@@ -4,7 +4,7 @@ import pytest
 import pytest_asyncio
 from uuid import UUID
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 from internal.controllers.api import auth as auth_controller
 from internal.core import AppException

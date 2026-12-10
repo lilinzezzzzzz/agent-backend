@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 import pytest
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 from starlette.responses import JSONResponse, StreamingResponse
 
 from internal.core import AppException, errors

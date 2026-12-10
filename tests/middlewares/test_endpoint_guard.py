@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 from internal.core import errors
 from internal.middlewares.endpoint_guard import (

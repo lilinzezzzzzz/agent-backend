@@ -2,14 +2,14 @@ import asyncio
 from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 
 from pkg.http_client import AsyncHttpClient, RequestResult
 
 
-class _ResponseStream(httpx.AsyncByteStream):
+class _ResponseStream(httpx2.AsyncByteStream):
     def __init__(self) -> None:
         self.closed = False
 
@@ -28,15 +28,15 @@ async def streaming_client(
 ) -> AsyncGenerator[tuple[AsyncHttpClient, _ResponseStream], None]:
     stream = _ResponseStream()
     status_code = getattr(request, "param", 200)
-    transport = httpx.MockTransport(
-        lambda _: httpx.Response(status_code, stream=stream)
+    transport = httpx2.MockTransport(
+        lambda _: httpx2.Response(status_code, stream=stream)
     )
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         base_url="https://example.test",
         transport=transport,
     ) as http_client:
         with patch(
-            "pkg.http_client.client.httpx.AsyncClient",
+            "pkg.http_client.client.httpx2.AsyncClient",
             return_value=http_client,
         ):
             async with AsyncHttpClient(timeout=30) as client:
@@ -85,7 +85,7 @@ async def test_stream_context_closes_response_on_http_error(
         async with client._stream_context("GET", "/stream"):
             pytest.fail("HTTP error must be raised before yielding the response")
 
-    assert isinstance(exc.value.__cause__, httpx.HTTPStatusError)
+    assert isinstance(exc.value.__cause__, httpx2.HTTPStatusError)
     assert stream.closed
 
 
@@ -281,7 +281,7 @@ class TestAsyncHttpClient:
         with patch.object(client.client, "request", new_callable=AsyncMock) as mock_request:
             mock_response = MagicMock()
             mock_response.status_code = 500
-            exc = httpx.HTTPStatusError("Server Error", request=MagicMock(), response=mock_response)
+            exc = httpx2.HTTPStatusError("Server Error", request=MagicMock(), response=mock_response)
             mock_request.side_effect = exc
 
             result = await client.get("/error")
@@ -293,7 +293,7 @@ class TestAsyncHttpClient:
     async def test_request_with_request_error(self, client):
         """测试请求抛出 RequestError（网络错误）"""
         with patch.object(client.client, "request", new_callable=AsyncMock) as mock_request:
-            mock_request.side_effect = httpx.RequestError("Connection failed")
+            mock_request.side_effect = httpx2.RequestError("Connection failed")
 
             result = await client.get("/timeout")
 

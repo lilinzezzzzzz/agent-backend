@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import anyio
-import httpx
+import httpx2
 
 from pkg.logger import logger
 
@@ -13,7 +13,7 @@ from pkg.logger import logger
 @dataclass
 class RequestResult:
     status_code: int | None = None
-    response: httpx.Response | None = None
+    response: httpx2.Response | None = None
     error: str | None = None
     _json: Any = field(init=False, default=None)
 
@@ -37,7 +37,7 @@ class RequestResult:
 
 class AsyncHttpClient:
     """
-    基于 httpx 封装的单例/长连接客户端。
+    基于 httpx2 封装的单例/长连接客户端。
     """
 
     def __init__(
@@ -49,7 +49,7 @@ class AsyncHttpClient:
     ):
         self.timeout = timeout
         self.default_headers = headers or {"Content-Type": "application/json"}
-        self.client = httpx.AsyncClient(
+        self.client = httpx2.AsyncClient(
             base_url=base_url,
             timeout=timeout,
             headers=self.default_headers,
@@ -57,7 +57,7 @@ class AsyncHttpClient:
         )
 
     @staticmethod
-    def _get_error_message(response: httpx.Response) -> str:
+    def _get_error_message(response: httpx2.Response) -> str:
         """统一获取错误响应的消息"""
         try:
             return response.text
@@ -82,7 +82,7 @@ class AsyncHttpClient:
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         timeout: int | None = None,
-    ) -> AsyncGenerator[httpx.Response, None]:
+    ) -> AsyncGenerator[httpx2.Response, None]:
         req_timeout = timeout or self.timeout
         method = method.upper()
 
@@ -98,7 +98,7 @@ class AsyncHttpClient:
                 response.raise_for_status()
                 yield response
 
-        except httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             raise RuntimeError(
                 f"Stream HTTPStatusError, status_code={exc.response.status_code}, error={exc}"
             ) from exc
@@ -151,13 +151,13 @@ class AsyncHttpClient:
 
             return RequestResult(status_code=response.status_code, response=response, error=err_msg)
 
-        except httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             return RequestResult(
                 status_code=exc.response.status_code,
                 response=exc.response,
                 error=f"HTTPStatusError: error={exc}",
             )
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             return RequestResult(status_code=0, error=f"RequestError, error={exc}")
         except Exception as exc:
             return RequestResult(status_code=500, error=f"Unexpected Error, error={exc}")

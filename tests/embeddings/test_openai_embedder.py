@@ -1,7 +1,7 @@
 import json
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import openai
 import pytest
 
@@ -19,7 +19,7 @@ async def test_batch_restores_order_and_uses_effective_dimension(dimension):
 
     def handler(request):
         seen.append(request)
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "object": "list",
@@ -35,7 +35,7 @@ async def test_batch_restores_order_and_uses_effective_dimension(dimension):
     async with openai.AsyncOpenAI(
         api_key="test",
         base_url="https://example.test/v1",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         embedder = OpenAIEmbeddingsClient(
             base_url="https://example.test/v1",
@@ -94,7 +94,7 @@ async def test_batch_restores_order_and_uses_effective_dimension(dimension):
 )
 async def test_invalid_batch_response_rejected(data, error):
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "object": "list",
@@ -106,7 +106,7 @@ async def test_invalid_batch_response_rejected(data, error):
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         embedder = OpenAIEmbeddingsClient(
             base_url="https://example.test", model="test", dimension=3, client=sdk
@@ -135,7 +135,7 @@ async def test_empty_batch_does_not_request_and_owned_client_closes():
 async def test_single_text_and_query_share_dimension_validation():
     def handler(request):
         assert json.loads(request.content)["dimensions"] == 2
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "object": "list",
@@ -147,7 +147,7 @@ async def test_single_text_and_query_share_dimension_validation():
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         embedder = OpenAIEmbeddingsClient(
             base_url="https://example.test", model="test", dimension=3, client=sdk
@@ -166,7 +166,7 @@ async def test_sdk_timeout_and_cancellation_propagate():
     ) as client:
         for error in [
             openai.APITimeoutError(
-                request=httpx.Request("POST", "https://example.test")
+                request=httpx2.Request("POST", "https://example.test")
             ),
             asyncio.CancelledError(),
         ]:
@@ -179,7 +179,7 @@ async def test_sdk_timeout_and_cancellation_propagate():
 async def test_raw_client_preserves_usage_and_omits_unspecified_dimensions():
     def handler(request):
         assert "dimensions" not in json.loads(request.content)
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "object": "list",
@@ -191,7 +191,7 @@ async def test_raw_client_preserves_usage_and_omits_unspecified_dimensions():
 
     async with openai.AsyncOpenAI(
         api_key="test",
-        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     ) as sdk:
         client = OpenAIEmbeddingsClient(
             base_url="https://example.test", model="test", client=sdk

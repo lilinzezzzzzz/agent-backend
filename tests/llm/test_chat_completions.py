@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from dotenv import dotenv_values
-import httpx
+import httpx2
 from openai import APIStatusError
 from openai.types.chat.chat_completion_chunk import (
     ChatCompletionChunk,
@@ -318,9 +318,9 @@ async def test_chat_completion_structured_falls_back_to_json_object():
             structured_output_mode=StructuredOutputMode.NATIVE_WITH_JSON_OBJECT_FALLBACK,
         ),
     )
-    http_response = httpx.Response(
+    http_response = httpx2.Response(
         400,
-        request=httpx.Request("POST", "https://example.test/v1/chat/completions"),
+        request=httpx2.Request("POST", "https://example.test/v1/chat/completions"),
         json={"error": {"message": "This response_format type is unavailable now"}},
     )
     client.client.chat.completions.parse = AsyncMock(
